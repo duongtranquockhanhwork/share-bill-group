@@ -1,0 +1,45 @@
+import type { z } from 'zod'
+import { getDb } from './db'
+import { GroupError, Groups, type Problem } from './groups'
+
+const STATUS: Record<Problem, number> = {
+  'not-found': 404,
+  conflict: 409,
+  'member-in-use': 409,
+  'name-taken': 409,
+  'too-many-members': 409,
+  'bad-split': 422,
+  invalid: 422,
+}
+
+const MAX_BODY = 32_000
+
+export function groups(): Groups {
+  return new Groups(getDb())
+}
+
+/** Reads and checks a JSON body. Anything unexpected is a 422, never a half-applied change. */
+export async function body<T extends z.ZodType>(request: Request, schema: T): Promise<z.infer<T>> {
+  const text = await request.text()
+  if (text.length > MAX_BODY) throw new GroupError('invalid')
+  let json: unknown
+  try {
+    json = JSON.parse(text)
+  } catch {
+    throw new GroupError('invalid')
+  }
+  const result = schema.safeParse(json)
+  if (!result.success) throw new GroupError('invalid')
+  return result.data
+}
+
+/** Runs a handler and turns the errors it is expected to throw into JSON answers. */
+export async function respond(work: () => unknown | Promise<unknown>, status = 200): Promise<Response> {
+  try {
+    return Response.json(await work(), { status, headers: { 'Cache-Control': 'no-store' } })
+  } catch (error) {
+    if (error instanceof GroupError) return Response.json({ problem: error.problem }, { status: STATUS[error.problem] })
+    console.error(error)
+    return Response.json({ problem: 'server' }, { status: 500 })
+  }
+}

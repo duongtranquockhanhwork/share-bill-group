@@ -1,0 +1,47 @@
+{
+  "name": "chia-tien-nhom",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Split group expenses in Vietnamese đồng, settle up in few transfers and pay by VietQR.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "check": "next typegen && biome check . && tsc --noEmit",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "bench": "node scripts/compare-settlement.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/phudu": "^6.0.1",
+    "@fontsource/be-vietnam-pro": "^6.0.1",
+    "lucide-react": "^1.96.0",
+    "next": "^16.5.3",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@biomejs/biome": "^2.6.12",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^22.20.8",
+    "@types/pngjs": "^6.0.5",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "fast-check": "^5.0.1",
+    "jsqr": "^1.4.0",
+    "pngjs": "^7.0.0",
+    "typescript": "^7.1.2",
+    "vietnam-qr-pay": "^1.6.1",
+    "vitest": "^5.1.2"
+  }
+}
