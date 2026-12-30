@@ -5,23 +5,37 @@ import { GroupError, Groups, type Problem } from './groups'
 const STATUS: Record<Problem, number> = {
   'not-found': 404,
   conflict: 409,
-  'member-in-use': 409,
+  closed: 409,
+  'member-owes': 409,
   'name-taken': 409,
   'too-many-members': 409,
+  'already-paid': 409,
   'bad-split': 422,
   invalid: 422,
 }
 
+/** In bytes. The largest honest request, an expense split between 30 people, is about 3 KB. */
 const MAX_BODY = 32_000
 
 export function groups(): Groups {
   return new Groups(getDb())
 }
 
+/** Stops reading as soon as the limit is passed, so that a huge upload cannot fill the memory. */
+async function readText(request: Request): Promise<string> {
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for await (const chunk of request.body ?? []) {
+    size += chunk.length
+    if (size > MAX_BODY) throw new GroupError('invalid')
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
 /** Reads and checks a JSON body. Anything unexpected is a 422, never a half-applied change. */
 export async function body<T extends z.ZodType>(request: Request, schema: T): Promise<z.infer<T>> {
-  const text = await request.text()
-  if (text.length > MAX_BODY) throw new GroupError('invalid')
+  const text = await readText(request)
   let json: unknown
   try {
     json = JSON.parse(text)

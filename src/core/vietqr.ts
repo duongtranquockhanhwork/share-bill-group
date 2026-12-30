@@ -1,4 +1,5 @@
 import { isAmount } from './money.ts'
+import { withoutMarks } from './text.ts'
 
 /**
  * Builds the text inside a VietQR code for a transfer to a bank account, following NAPAS
@@ -43,11 +44,7 @@ export function isAccountNo(text: string): boolean {
 
 /** Banks accept only plain ASCII in the transfer message, and the format allows 25 characters. */
 export function transferMessage(text: string): string {
-  const plain = text
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
+  const plain = withoutMarks(text)
     .replace(/[^A-Za-z0-9]+/g, ' ')
     .trim()
   if (plain.length <= MAX_MESSAGE) return plain

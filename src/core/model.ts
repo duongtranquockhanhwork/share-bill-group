@@ -1,5 +1,11 @@
 import type { Share, SplitMode } from './split.ts'
 
+/** Limits that both the forms and the server need to know. */
+export const MAX_MEMBERS = 30
+export const MAX_NAME = 40
+/** How many lines of history a group is sent with. */
+export const HISTORY_LIMIT = 200
+
 export const CATEGORIES = ['food', 'drinks', 'transport', 'stay', 'tickets', 'shopping', 'other'] as const
 export type Category = (typeof CATEGORIES)[number]
 
@@ -11,6 +17,8 @@ export interface Member {
   bankBin: string | null
   accountNo: string | null
   accountName: string | null
+  /** No longer in the group. Old expenses still need the name, but new ones do not include this person. */
+  left: boolean
 }
 
 export interface ExpenseShare extends Share {
@@ -42,10 +50,15 @@ export interface Payment {
 
 export type EventKind =
   | 'group.created'
+  | 'group.renamed'
+  | 'group.closed'
+  | 'group.reopened'
   | 'member.added'
   | 'member.renamed'
   | 'member.bank'
   | 'member.removed'
+  | 'member.left'
+  | 'member.returned'
   | 'expense.added'
   | 'expense.edited'
   | 'expense.deleted'
@@ -79,6 +92,8 @@ export interface Group {
   name: string
   sample: boolean
   createdAt: string
+  /** When the books were closed. Until they are opened again, expenses cannot change but transfers can be recorded. */
+  closedAt: string | null
   /** Goes up by one on every change. Clients send it back to ask "anything new?". */
   revision: number
   members: Member[]

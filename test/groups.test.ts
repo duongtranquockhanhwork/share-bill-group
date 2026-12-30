@@ -5,7 +5,7 @@ import type { Group } from '@/core/model'
 import { sum } from '@/core/money'
 import { type Db, openDb } from '@/server/db'
 import { Groups } from '@/server/groups'
-import type { NewExpense } from '@/server/schemas'
+import type { NewExpense, NewPayment } from '@/server/schemas'
 
 let db: Db
 let groups: Groups
@@ -33,6 +33,10 @@ function dinner(change: Partial<NewExpense> = {}): NewExpense {
     shares: group.members.map((member) => ({ memberId: member.id, value: 1 })),
     ...change,
   }
+}
+
+function payment(change: Partial<NewPayment>): NewPayment {
+  return { id: uuid(), actorId: id(0), fromId: id(1), toId: id(0), amount: 1_000, paidOn: '2026-12-21', ...change }
 }
 
 function balanceOf(state: Group): Map<string, number> {
@@ -102,18 +106,35 @@ describe('groups', () => {
     expect(() => groups.get('no-such-link')).toThrow('not-found')
   })
 
-  test('lets a member leave only before they appear in any expense', () => {
-    groups.addExpense(
-      group.token,
-      dinner({
-        shares: [
-          { memberId: id(0), value: 1 },
-          { memberId: id(1), value: 1 },
-        ],
-      }),
-    )
-    expect(groups.removeMember(group.token, id(2), id(0)).members).toHaveLength(2)
-    expect(() => groups.removeMember(group.token, id(1), id(0))).toThrow('member-in-use')
+  test('deletes a member nobody has shared a cost with', () => {
+    const removed = groups.removeMember(group.token, id(2), id(0))
+    expect(removed.members.map((member) => member.name)).toEqual(['Khánh', 'Minh'])
+    expect(removed.history[0]).toMatchObject({ kind: 'member.removed', label: 'Trang' })
+  })
+
+  test('lets a member with old expenses leave once they are even, and come back', () => {
+    groups.addExpense(group.token, dinner({ amount: 90_000 }))
+    expect(() => groups.removeMember(group.token, id(1), id(0))).toThrow('member-owes')
+    groups.addPayment(group.token, payment({ fromId: id(1), toId: id(0), amount: 30_000 }))
+    const left = groups.removeMember(group.token, id(1), id(0))
+    expect(left.members.map((member) => member.left)).toEqual([false, true, false])
+    expect(left.expenses[0]?.shares).toHaveLength(3)
+    expect(left.history[0]).toMatchObject({ kind: 'member.left', label: 'Minh' })
+    expect(groups.returnMember(group.token, id(1), id(0)).members[1]?.left).toBe(false)
+  })
+
+  test('a member who is only in a deleted expense leaves instead of being deleted, so it can be restored', () => {
+    const body = dinner({ payerId: id(1) })
+    groups.addExpense(group.token, body)
+    groups.setDeleted(group.token, 'expense', body.id, id(0), true)
+    expect(groups.removeMember(group.token, id(1), id(0)).members[1]?.left).toBe(true)
+    expect(groups.setDeleted(group.token, 'expense', body.id, id(0), false).expenses[0]?.payerId).toBe(id(1))
+  })
+
+  test('never leaves a group without people', () => {
+    const alone = groups.create({ name: 'Một mình', members: ['An'] })
+    const an = alone.members[0]?.id ?? ''
+    expect(() => groups.removeMember(alone.token, an, an)).toThrow('invalid')
   })
 
   test('refuses a second member with the same name', () => {
@@ -125,6 +146,48 @@ describe('groups', () => {
     const changed = groups.updateMember(group.token, id(0), { actorId: id(1), bank })
     expect(changed.history[0]).toMatchObject({ kind: 'member.bank', actor: 'Minh', label: 'Khánh' })
     expect(JSON.stringify(changed.history)).not.toContain('0000000001')
+  })
+
+  test('renames a group and logs both names', () => {
+    const renamed = groups.updateGroup(group.token, { actorId: id(1), name: 'Đà Lạt 2027' })
+    expect(renamed.name).toBe('Đà Lạt 2027')
+    expect(renamed.history[0]).toMatchObject({
+      kind: 'group.renamed',
+      actor: 'Minh',
+      changes: [{ field: 'name', before: 'Đà Lạt', after: 'Đà Lạt 2027' }],
+    })
+    const same = groups.updateGroup(group.token, { actorId: id(1), name: 'Đà Lạt 2027' })
+    expect(same.revision).toBe(renamed.revision)
+  })
+
+  test('closing the books freezes expenses but not transfers, until they are opened again', () => {
+    const body = dinner({ amount: 90_000 })
+    groups.addExpense(group.token, body)
+    const closed = groups.updateGroup(group.token, { actorId: id(0), closed: true })
+    expect(closed.closedAt).not.toBeNull()
+    expect(() => groups.addExpense(group.token, dinner())).toThrow('closed')
+    expect(() => groups.editExpense(group.token, body.id, { ...body, amount: 1, version: 1 })).toThrow('closed')
+    expect(() => groups.setDeleted(group.token, 'expense', body.id, id(0), true)).toThrow('closed')
+    // A repeat of a request that already worked still gets a normal answer.
+    expect(groups.addExpense(group.token, body).revision).toBe(closed.revision)
+    expect(groups.addPayment(group.token, payment({ amount: 30_000 })).payments).toHaveLength(1)
+
+    const reopened = groups.updateGroup(group.token, { actorId: id(2), closed: false })
+    expect(reopened.closedAt).toBeNull()
+    expect(groups.addExpense(group.token, dinner()).expenses).toHaveLength(2)
+    expect(reopened.history.map((event) => event.kind)).toEqual(
+      expect.arrayContaining(['group.closed', 'group.reopened']),
+    )
+  })
+
+  test('two people cannot both record the same planned transfer', () => {
+    groups.addExpense(group.token, dinner({ amount: 90_000 }))
+    const planned = { fromId: id(1), toId: id(0), amount: 30_000, planned: true }
+    groups.addPayment(group.token, payment(planned))
+    expect(() => groups.addPayment(group.token, payment({ ...planned, actorId: id(1) }))).toThrow('already-paid')
+    // Trang still owes 30.000, so that transfer goes through. A transfer outside the plan is never blocked.
+    groups.addPayment(group.token, payment({ ...planned, fromId: id(2) }))
+    expect(groups.addPayment(group.token, payment({ amount: 5_000 })).payments).toHaveLength(3)
   })
 
   test('the database itself refuses to rewrite history', () => {

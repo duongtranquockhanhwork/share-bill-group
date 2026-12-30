@@ -134,10 +134,15 @@ export const en: Messages = {
 
   events: {
     'group.created': (label) => `created the group ${label}`,
+    'group.renamed': (label) => `renamed the group to ${label}`,
+    'group.closed': () => 'closed the books',
+    'group.reopened': () => 'opened the books again',
     'member.added': (label) => `added ${label}`,
     'member.renamed': (label) => `renamed someone to ${label}`,
     'member.bank': (label) => `changed the bank account of ${label}`,
     'member.removed': (label) => `removed ${label}`,
+    'member.left': (label) => `marked ${label} as having left`,
+    'member.returned': (label) => `added ${label} back`,
     'expense.added': (label) => `added ${label}`,
     'expense.edited': (label) => `edited ${label}`,
     'expense.deleted': (label) => `deleted ${label}`,
@@ -161,9 +166,12 @@ export const en: Messages = {
   problems: {
     'not-found': 'Not found. Someone may have just deleted it.',
     conflict: 'Someone else just edited this expense. Close this and open the latest version to continue.',
-    'member-in-use': 'This person is part of an expense or a transfer, so they can’t be removed.',
+    closed: 'The books are closed. Open them again in the Settle up tab to change expenses.',
+    'member-owes': 'This person still owes or is owed money, so they can’t be removed yet.',
     'name-taken': 'That name is already in the group. Add a surname or nickname.',
     'too-many-members': 'A group can have up to 30 people.',
+    'already-paid':
+      'Someone just recorded this transfer or changed an expense. Check the list again. If you did pay extra, use Record another transfer.',
     'bad-split': 'The split does not add up to the total.',
     invalid: 'Something is not filled in correctly. Check the fields and try again.',
     offline: 'Can’t connect. Try again when you are back online.',

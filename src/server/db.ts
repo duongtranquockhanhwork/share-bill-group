@@ -2,7 +2,12 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
-const SCHEMA = `
+/**
+ * Each entry takes the database up one version, and user_version says how many have already run.
+ * An entry that has been released must never change, because existing databases will not run it again.
+ */
+export const MIGRATIONS = [
+  `
 CREATE TABLE groups (
   id         INTEGER PRIMARY KEY,
   token      TEXT NOT NULL UNIQUE,
@@ -88,7 +93,12 @@ CREATE INDEX events_by_group ON events (group_id, id);
 -- The history is append-only, even for code with a bug in it.
 CREATE TRIGGER events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'history is append-only'); END;
 CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'history is append-only'); END;
-`
+`,
+  `
+ALTER TABLE groups ADD COLUMN closed_at TEXT;
+ALTER TABLE members ADD COLUMN left_at TEXT;
+`,
+]
 
 export type Db = DatabaseSync
 
@@ -96,10 +106,13 @@ export function openDb(path: string): Db {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
   const db = new DatabaseSync(path)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;')
-  // Two processes may open a new file at once, so check and create under one lock.
+  // Two processes may open the same file at once, so check and upgrade under one lock.
   transaction(db, () => {
-    const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
-    if (user_version === 0) db.exec(`${SCHEMA} PRAGMA user_version = 1;`)
+    const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
+    if (version > MIGRATIONS.length) throw new Error(`${path} was written by a newer version of this app`)
+    if (version === MIGRATIONS.length) return
+    for (const sql of MIGRATIONS.slice(version)) db.exec(sql)
+    db.exec(`PRAGMA user_version = ${MIGRATIONS.length}`)
   })
   return db
 }

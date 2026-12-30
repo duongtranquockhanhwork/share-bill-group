@@ -1,21 +1,47 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import type { Change, Expense, ExpenseShare, Group, HistoryEvent, Member, Payment } from '@/core/model'
+import { balances } from '@/core/balances'
+import {
+  type Change,
+  type Expense,
+  type ExpenseShare,
+  type Group,
+  HISTORY_LIMIT,
+  type HistoryEvent,
+  MAX_MEMBERS,
+  type Member,
+  type Payment,
+} from '@/core/model'
 import { formatVnd } from '@/core/money'
 import { SplitError, split } from '@/core/split'
+import { nameKey } from '@/core/text'
 import { type Db, transaction } from './db'
-import type { ExpenseBody, ExpensePatch, MemberPatch, NewExpense, NewGroup, NewMember, NewPayment } from './schemas'
+import type {
+  ExpenseBody,
+  ExpensePatch,
+  GroupPatch,
+  MemberPatch,
+  NewExpense,
+  NewGroup,
+  NewMember,
+  NewPayment,
+} from './schemas'
 
 export type Problem =
-  'not-found' | 'conflict' | 'member-in-use' | 'name-taken' | 'too-many-members' | 'bad-split' | 'invalid'
+  | 'not-found'
+  | 'conflict'
+  | 'closed'
+  | 'member-owes'
+  | 'name-taken'
+  | 'too-many-members'
+  | 'already-paid'
+  | 'bad-split'
+  | 'invalid'
 
 export class GroupError extends Error {
   constructor(readonly problem: Problem) {
     super(problem)
   }
 }
-
-export const MAX_MEMBERS = 30
-const HISTORY_LIMIT = 200
 
 interface GroupRow {
   id: number
@@ -24,6 +50,7 @@ interface GroupRow {
   sample: number
   revision: number
   created_at: string
+  closed_at: string | null
 }
 
 type Row = Record<string, string | number | null>
@@ -72,11 +99,25 @@ export class Groups {
     return this.group(token).revision
   }
 
+  updateGroup(token: string, { actorId, name, closed }: GroupPatch): Group {
+    return this.change(token, (group) => {
+      const actor = this.memberName(this.members(group), actorId)
+      if (name !== undefined && name !== group.name) {
+        this.run('UPDATE groups SET name = ? WHERE id = ?', name, group.id)
+        this.log(group, 'group.renamed', actor, null, name, null, [{ field: 'name', before: group.name, after: name }])
+      }
+      if (closed !== undefined && closed !== (group.closed_at !== null)) {
+        this.run('UPDATE groups SET closed_at = ? WHERE id = ?', closed ? this.at() : null, group.id)
+        this.log(group, closed ? 'group.closed' : 'group.reopened', actor, null, name ?? group.name)
+      }
+    })
+  }
+
   addMember(token: string, { id, name, actorId }: NewMember): Group {
     return this.change(token, (group) => {
       if (this.alreadyIn('members', group, id)) return
       const members = this.members(group)
-      if (members.length >= MAX_MEMBERS) throw new GroupError('too-many-members')
+      if (members.filter((member) => !member.left).length >= MAX_MEMBERS) throw new GroupError('too-many-members')
       this.requireFreeName(members, name)
       const next = this.one(
         'SELECT coalesce(max(position), -1) + 1 AS position FROM members WHERE group_id = ?',
@@ -129,20 +170,46 @@ export class Groups {
     })
   }
 
+  /**
+   * Someone who is in no expense or transfer is deleted. Anyone else leaves instead: old expenses keep the name,
+   * new ones no longer include it. Leaving takes a balance of zero, so nobody walks away from a debt.
+   */
   removeMember(token: string, id: string, actorId: string): Group {
     return this.change(token, (group) => {
       const members = this.members(group)
       const actor = this.memberName(members, actorId)
-      const name = this.memberName(members, id)
+      const member = members.find((candidate) => candidate.id === id)
+      if (!member) throw new GroupError('not-found')
+      if (member.left) return
+      if (members.filter((other) => !other.left).length === 1) throw new GroupError('invalid')
+      // Deleted expenses count too, because they can be restored.
       const used = this.one(
         `SELECT 1 AS used WHERE EXISTS (SELECT 1 FROM shares WHERE member_id = :id)
             OR EXISTS (SELECT 1 FROM expenses WHERE payer_id = :id)
             OR EXISTS (SELECT 1 FROM payments WHERE :id IN (from_id, to_id))`,
         { id },
       )
-      if (used || members.length === 1) throw new GroupError('member-in-use')
-      this.run('DELETE FROM members WHERE id = ?', id)
-      this.log(group, 'member.removed', actor, id, name)
+      if (!used) {
+        this.run('DELETE FROM members WHERE id = ?', id)
+        this.log(group, 'member.removed', actor, id, member.name)
+        return
+      }
+      if (this.balances(group, members).get(id) !== 0) throw new GroupError('member-owes')
+      this.run('UPDATE members SET left_at = ? WHERE id = ?', this.at(), id)
+      this.log(group, 'member.left', actor, id, member.name)
+    })
+  }
+
+  returnMember(token: string, id: string, actorId: string): Group {
+    return this.change(token, (group) => {
+      const members = this.members(group)
+      const actor = this.memberName(members, actorId)
+      const member = members.find((candidate) => candidate.id === id)
+      if (!member) throw new GroupError('not-found')
+      if (!member.left) return
+      if (members.filter((other) => !other.left).length >= MAX_MEMBERS) throw new GroupError('too-many-members')
+      this.run('UPDATE members SET left_at = NULL WHERE id = ?', id)
+      this.log(group, 'member.returned', actor, id, member.name)
     })
   }
 
@@ -150,6 +217,7 @@ export class Groups {
     return this.change(token, (group) => {
       // The browser picks the id, so sending the same request again after a lost reply adds nothing.
       if (this.alreadyIn('expenses', group, body.id)) return
+      this.requireOpen(group)
       const actor = this.memberName(this.members(group), body.actorId)
       const shares = this.shares(group, body.id, body)
       this.run(
@@ -172,6 +240,7 @@ export class Groups {
 
   editExpense(token: string, id: string, body: ExpensePatch): Group {
     return this.change(token, (group) => {
+      this.requireOpen(group)
       const members = this.members(group)
       const actor = this.memberName(members, body.actorId)
       const before = this.expenses(group).find((expense) => expense.id === id)
@@ -205,6 +274,14 @@ export class Groups {
       const members = this.members(group)
       const actor = this.memberName(members, body.actorId)
       const label = `${this.memberName(members, body.fromId)} → ${this.memberName(members, body.toId)}`
+      if (body.planned) {
+        // The plan only moves money from someone who owes at least that much to someone who is owed at least that
+        // much. If that is no longer true, another phone has recorded this transfer or changed an expense.
+        const balance = this.balances(group, members)
+        const owes = -(balance.get(body.fromId) ?? 0)
+        const isOwed = balance.get(body.toId) ?? 0
+        if (body.amount > owes || body.amount > isOwed) throw new GroupError('already-paid')
+      }
       this.run(
         'INSERT INTO payments (id, group_id, from_id, to_id, amount, paid_on, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
         body.id,
@@ -233,6 +310,7 @@ export class Groups {
       )
       if (!row) throw new GroupError('not-found')
       if ((row.deleted_at !== null) === deleted) return
+      if (what === 'expense') this.requireOpen(group)
       this.run(`UPDATE ${what}s SET deleted_at = ? WHERE id = ?`, deleted ? this.at() : null, id)
       const label =
         what === 'expense'
@@ -311,6 +389,10 @@ export class Groups {
     return row !== undefined
   }
 
+  private requireOpen(group: GroupRow): void {
+    if (group.closed_at !== null) throw new GroupError('closed')
+  }
+
   private requireFreeName(members: Member[], name: string): void {
     if (members.some((member) => nameKey(member.name) === nameKey(name))) throw new GroupError('name-taken')
   }
@@ -338,6 +420,7 @@ export class Groups {
       name: group.name,
       sample: group.sample === 1,
       createdAt: group.created_at,
+      closedAt: group.closed_at,
       revision: group.revision,
       members: this.members(group),
       expenses: this.expenses(group),
@@ -348,11 +431,21 @@ export class Groups {
   }
 
   private members(group: GroupRow): Member[] {
-    return this.all(
-      `SELECT id, name, color, bank_bin AS bankBin, account_no AS accountNo, account_name AS accountName
+    const rows = this.all(
+      `SELECT id, name, color, bank_bin AS bankBin, account_no AS accountNo, account_name AS accountName,
+              left_at IS NOT NULL AS left
        FROM members WHERE group_id = ? ORDER BY position`,
       group.id,
-    ) as unknown as Member[]
+    )
+    return rows.map((row) => ({ ...(row as unknown as Member), left: row.left === 1 }))
+  }
+
+  private balances(group: GroupRow, members: Member[]): Map<string, number> {
+    return balances(
+      members.map((member) => member.id),
+      this.expenses(group),
+      this.payments(group),
+    )
   }
 
   private expenses(group: GroupRow): Expense[] {
@@ -409,10 +502,6 @@ export class Groups {
     // node:sqlite rows have no prototype, which React refuses to pass from server to browser.
     return rows.map((row) => ({ ...row }))
   }
-}
-
-function nameKey(name: string): string {
-  return name.normalize('NFC').toLocaleLowerCase('vi')
 }
 
 function describeChanges(

@@ -25,12 +25,26 @@ export class SplitError extends Error {
 }
 
 /**
+ * The largest remainder method: whole numbers in proportion to `weights` that add up to exactly `total`.
+ *
+ * Everyone gets their share rounded down, then the leftover units go one each to those who lost the most in
+ * rounding. Where two lost the same, the lower `ties` value goes first.
+ */
+export function apportion(total: number, weights: number[], ties: number[] = []): number[] {
+  const all = sum(weights)
+  const result = weights.map((weight) => Math.floor((total * weight) / all))
+  const lost = weights.map((weight) => (total * weight) % all)
+  const order = weights.map((_, index) => index)
+  order.sort((a, b) => (lost[b] ?? 0) - (lost[a] ?? 0) || (ties[a] ?? a) - (ties[b] ?? b))
+  for (const index of order.slice(0, total - sum(result))) result[index] = (result[index] ?? 0) + 1
+  return result
+}
+
+/**
  * Turns one expense into what each person owes. The result always adds up to `amount` exactly.
  *
- * Uses the largest remainder method: everyone gets their share rounded down, then the leftover đồng
- * go one each to the people who lost the most in rounding. Ties are broken by hashing the expense id
- * with the member id, so the odd đồng does not land on the same person every time, and the browser's
- * preview and the server always agree.
+ * Ties are broken by hashing the expense id with the member id, so the odd đồng does not land on the same
+ * person every time, and the browser's preview and the server always agree.
  */
 export function split(amount: number, mode: SplitMode, inputs: SplitInput[], seed: string): Share[] {
   if (!isAmount(amount)) throw new SplitError('amount')
@@ -45,26 +59,11 @@ export function split(amount: number, mode: SplitMode, inputs: SplitInput[], see
 
   const parts = inputs.map(({ value }) => (mode === 'equal' ? 1 : value))
   if (!parts.every((part) => Number.isInteger(part) && part > 0 && part <= MAX_PARTS)) throw new SplitError('parts')
-  const totalParts = sum(parts)
 
   // amount * part stays below 10^13, far inside the range where a double holds integers exactly.
-  const rows = inputs.map(({ memberId }, index) => {
-    const product = amount * (parts[index] ?? 0)
-    return {
-      memberId,
-      owed: Math.floor(product / totalParts),
-      remainder: product % totalParts,
-      tie: hash(seed + memberId),
-    }
-  })
-
-  const leftover = amount - sum(rows.map((row) => row.owed))
-  const order = [...rows].sort(
-    (a, b) => b.remainder - a.remainder || a.tie - b.tie || (a.memberId < b.memberId ? -1 : 1),
-  )
-  for (const row of order.slice(0, leftover)) row.owed += 1
-
-  return rows.map(({ memberId, owed }) => ({ memberId, owed }))
+  const ties = inputs.map(({ memberId }) => hash(seed + memberId))
+  const owed = apportion(amount, parts, ties)
+  return inputs.map(({ memberId }, index) => ({ memberId, owed: owed[index] ?? 0 }))
 }
 
 /** FNV-1a with a final mix. Only spreads ties around; nothing about it needs to be secret. */

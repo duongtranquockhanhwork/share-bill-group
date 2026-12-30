@@ -1,7 +1,7 @@
 import * as fc from 'fast-check'
 import { describe, expect, test } from 'vitest'
 import { MAX_AMOUNT, sum } from '@/core/money'
-import { MAX_PARTS, type SplitInput, split } from '@/core/split'
+import { apportion, MAX_PARTS, type SplitInput, split } from '@/core/split'
 
 const amount = fc.oneof(fc.integer({ min: 1, max: 2_000_000 }), fc.integer({ min: 1, max: MAX_AMOUNT }))
 const people = fc.uniqueArray(fc.record({ memberId: fc.uuid(), value: fc.integer({ min: 1, max: MAX_PARTS }) }), {
@@ -10,6 +10,11 @@ const people = fc.uniqueArray(fc.record({ memberId: fc.uuid(), value: fc.integer
   selector: (input) => input.memberId,
 })
 const total = (shares: { owed: number }[]) => sum(shares.map((share) => share.owed))
+
+test('percentages add up to 100', () => {
+  expect(apportion(100, [1, 1, 1])).toEqual([34, 33, 33])
+  expect(apportion(100, [4_200, 2_900, 2_115, 540, 400, 310])).toEqual([40, 28, 20, 5, 4, 3])
+})
 
 describe('split', () => {
   test('never loses or invents a đồng', async () => {

@@ -134,10 +134,15 @@ export const vi = {
 
   events: {
     'group.created': (label) => `tạo nhóm ${label}`,
+    'group.renamed': (label) => `đổi tên nhóm thành ${label}`,
+    'group.closed': () => 'chốt sổ',
+    'group.reopened': () => 'mở lại sổ',
     'member.added': (label) => `thêm ${label} vào nhóm`,
     'member.renamed': (label) => `đổi tên thành viên thành ${label}`,
     'member.bank': (label) => `thay đổi số tài khoản của ${label}`,
     'member.removed': (label) => `xoá ${label} khỏi nhóm`,
+    'member.left': (label) => `cho ${label} rời nhóm`,
+    'member.returned': (label) => `thêm lại ${label} vào nhóm`,
     'expense.added': (label) => `thêm khoản ${label}`,
     'expense.edited': (label) => `sửa khoản ${label}`,
     'expense.deleted': (label) => `xoá khoản ${label}`,
@@ -161,9 +166,12 @@ export const vi = {
   problems: {
     'not-found': 'Không tìm thấy. Có thể nó vừa bị người khác xoá.',
     conflict: 'Người khác vừa sửa khoản này. Đóng lại rồi mở bản mới nhất để sửa tiếp.',
-    'member-in-use': 'Người này đã có trong khoản chi hoặc lần chuyển nên không xoá được.',
+    closed: 'Nhóm đã chốt sổ. Vào tab Thanh toán để mở lại sổ rồi mới sửa khoản chi được.',
+    'member-owes': 'Người này còn nợ hoặc còn được nhận lại tiền nên chưa xoá khỏi nhóm được.',
     'name-taken': 'Tên này đã có trong nhóm. Thêm họ hoặc biệt danh để phân biệt.',
     'too-many-members': 'Mỗi nhóm có tối đa 30 người.',
+    'already-paid':
+      'Có người vừa ghi lần chuyển này hoặc vừa sửa khoản chi. Xem lại danh sách, nếu bạn vẫn chuyển thêm thì dùng Ghi lần chuyển khác.',
     'bad-split': 'Các phần chia chưa khớp với tổng tiền.',
     invalid: 'Thông tin chưa hợp lệ. Kiểm tra lại các ô rồi thử lại.',
     offline: 'Không kết nối được. Thử lại khi có mạng.',
