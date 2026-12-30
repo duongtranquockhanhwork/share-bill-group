@@ -26,12 +26,19 @@ at the top. To try it from a phone on the same Wi-Fi, open `http://<your compute
 
 ## What it does
 
-- **Groups by link.** Create a group, send the link or show its QR code, and friends pick their name.
+- **Groups by link.** Create a group, send the link or show its QR code, and friends pick their name, or just look.
 - **Three ways to split:** equally, by parts, or exact amounts with "split the rest equally".
-- **Amounts the way people type them:** `120k`, `1tr2` (1.2 million), `35k+20k`.
-- **Settling up** with the fewest transfers, and a VietQR code with account, amount and message filled in.
+- **Amounts the way people type them:** `120k`, `1tr2` (1.2 million), `35k+20k`, `250k-30k`, `45k x 3`. Phones get
+  extra keys for this, because their number keypad has no letters.
+- **Settling up** with the fewest transfers, and a VietQR code with account, amount and message filled in. Paying only
+  part of it, or in cash, can be recorded too.
+- **Closing the books** locks the expenses, so the amounts stay the same while people are paying.
+- **Finding things:** search with or without Vietnamese marks, and spending by category that also works as a filter.
+- **Results** as a text summary for the group chat, or as an Excel file.
+- **People come and go.** Someone who is even can leave. Old expenses keep the name, new ones no longer include them.
 - **History** of who changed what. Deleted expenses can be restored.
 - **Live updates** between phones, installable, and readable offline.
+- **One quick bill** can be split on the home page, without a group.
 - Vietnamese and English, light and dark.
 
 The app only draws QR codes. It never moves money and cannot tell whether a transfer arrived.
@@ -57,8 +64,8 @@ flowchart LR
 | `src/core`                     | The money rules. Pure functions with no framework, used by both the browser and the server |
 | `src/server`                   | Database schema, the `Groups` service, request validation                                  |
 | `src/app`                      | Pages and API routes                                                                       |
-| `src/components`, `src/client` | Screens, API client, polling, device storage                                               |
-| `src/effects`                  | Theme switch, delete animation, rolling digits                                             |
+| `src/components`, `src/client` | Screens, API client, polling, device storage, Excel export                                 |
+| `src/effects`, `src/styles`    | Theme switch, delete animation, rolling digits, and the banknote look                      |
 
 ### Splitting without losing a đồng
 
@@ -111,12 +118,20 @@ the amount shown.
 - The browser chooses the id of a new expense, so a retry after a lost reply cannot add it twice.
 - An edit names the version it started from. If someone else saved first, it is refused with a message
   instead of overwriting their change.
+- A planned transfer is only accepted while the plan still needs it. When two people press "paid" for the same one, the
+  second gets a message instead of a wrong balance.
 - Every change writes its history line in the same transaction, and database triggers block changes to old lines.
+
+### The Excel file
+
+`src/core/xlsx.ts` writes the few XML parts a workbook needs, and [fflate](https://github.com/101arrowz/fflate) zips
+them in the browser. CSV would be simpler, but Excel guesses its separator from the computer's region, and a Vietnamese
+one expects `;` instead of `,`. Text is stored as text, so a title such as `=1+1` never runs as a formula.
 
 ## Tests
 
 ```sh
-npm test             # money rules, VietQR, groups against a real in-memory database
+npm test             # money rules, VietQR, Excel, groups against a real in-memory database
 npm run test:e2e     # builds the app and drives it in a phone-sized Chromium
 npm run check        # lint and types
 ```
@@ -130,8 +145,9 @@ generates inputs and tries to break a rule. The main ones:
 - a settlement brings every balance to zero, and for up to 8 people matches a separate brute force search;
 - after any random mix of adding, editing, deleting, restoring and paying, balances sum to zero.
 
-The browser tests cover two people sharing a group and settling it by QR, undo, conflicting edits, offline
-reading, and an automated accessibility check in both themes.
+The browser tests cover two people sharing a group and settling it by QR, partial and repeated transfers, closing the
+books on two phones, undo, conflicting edits, offline reading, long names on a 320 px screen, and an automated
+accessibility check of every screen in both themes.
 
 ## Trade-offs and limits
 
@@ -146,7 +162,7 @@ reading, and an automated accessibility check in both themes.
 - **SQLite on one server.** It keeps setup to one command, but the app cannot run on several servers or on hosts
   that wipe the disk. `node:sqlite` needs no native build, though Node 22 still prints an "experimental" warning.
 - **One payer per expense, đồng only,** up to 30 people per group.
-- **Two people can both record the same transfer.** The balance then flips, and either can delete the extra one.
+- **Closing the books is a promise, not a lock.** Anyone in the group can open them again, and the history shows who did.
 - **No rate limiting.** Add it in front of the app before putting it on the public internet, along with HTTPS,
   which installing and offline reading also require.
 - **No code has been scanned with a real banking app** by the tests. They only prove the format is right.
