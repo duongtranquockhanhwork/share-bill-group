@@ -1,6 +1,14 @@
 import type { Group } from '@/core/model'
 import type { Messages } from '@/i18n'
-import type { ExpensePatch, MemberPatch, NewExpense, NewGroup, NewMember, NewPayment } from '@/server/schemas'
+import type {
+  ExpensePatch,
+  GroupPatch,
+  MemberPatch,
+  NewExpense,
+  NewGroup,
+  NewMember,
+  NewPayment,
+} from '@/server/schemas'
 
 export type ProblemKey = keyof Messages['problems']
 
@@ -41,9 +49,11 @@ export async function fetchNewer(token: string, revision: number): Promise<Group
 export function groupApi(token: string) {
   const at = (path: string) => `/${token}/${path}`
   return {
+    update: (body: GroupPatch) => group('PATCH', `/${token}`, body),
     addMember: (body: NewMember) => group('POST', at('members'), body),
     updateMember: (id: string, body: MemberPatch) => group('PATCH', at(`members/${id}`), body),
     removeMember: (id: string, actorId: string) => group('DELETE', at(`members/${id}`), { actorId }),
+    returnMember: (id: string, actorId: string) => group('POST', at(`members/${id}/restore`), { actorId }),
     addExpense: (body: NewExpense) => group('POST', at('expenses'), body),
     editExpense: (id: string, body: ExpensePatch) => group('PUT', at(`expenses/${id}`), body),
     addPayment: (body: NewPayment) => group('POST', at('payments'), body),

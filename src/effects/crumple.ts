@@ -1,41 +1,20 @@
-// Hiệu ứng xoá: phần tử bị vò nhăn như tờ giấy, co lại thành cục giấy tròn, rồi bay theo đường vòng vào thùng rác
-// (thùng rác hiện ở góc dưới phải, mở nắp, nhận cục giấy, đóng nắp rồi biến mất).
-// Trả về hàm hiện lại phần tử gốc (gọi sau khi danh sách đã tải lại); "giảm chuyển động" thì xong ngay.
-
 let uid = 0
 
 function snapshot(el: HTMLElement): HTMLElement {
   const rect = el.getBoundingClientRect()
-  const cs = getComputedStyle(el)
-  let copy: HTMLElement
-  if (el.tagName === 'TR') {
-    // hàng bảng: dựng lại thành dải div giữ đúng độ rộng từng ô
-    copy = document.createElement('div')
-    copy.style.display = 'flex'
-    copy.style.alignItems = 'center'
-    for (const td of Array.from(el.children) as HTMLElement[]) {
-      const cell = document.createElement('div')
-      const r = td.getBoundingClientRect()
-      const tcs = getComputedStyle(td)
-      cell.style.width = `${r.width}px`
-      cell.style.flex = 'none'
-      cell.style.padding = tcs.padding
-      cell.style.overflow = 'hidden'
-      cell.style.whiteSpace = 'nowrap'
-      cell.innerHTML = td.innerHTML
-      copy.appendChild(cell)
-    }
-  } else {
-    copy = el.cloneNode(true) as HTMLElement
-    copy.style.margin = '0'
-  }
-  copy.style.width = `${rect.width}px`
-  copy.style.height = `${rect.height}px`
-  copy.style.boxSizing = 'border-box'
-  copy.style.font = cs.font
-  copy.style.color = cs.color
-  copy.style.pointerEvents = 'none'
-  copy.removeAttribute('id')
+  const { font, color } = getComputedStyle(el)
+  const copy = el.cloneNode(true) as HTMLElement
+  Object.assign(copy.style, {
+    width: `${rect.width}px`,
+    height: `${rect.height}px`,
+    margin: '0',
+    font,
+    color,
+    listStyle: 'none',
+    pointerEvents: 'none',
+  })
+  // The copy must not be found in place of the row itself, for example by the next deletion.
+  copy.removeAttribute('data-item')
   return copy
 }
 
@@ -48,17 +27,22 @@ function makeTrash(): HTMLElement {
   return bin
 }
 
+/**
+ * Deleting something: it wrinkles like paper, shrinks into a ball and flies in an arc into a bin, which opens its lid,
+ * swallows it and leaves. Resolves to a function that shows the original again, for when the deletion failed.
+ * Does nothing for people who asked for less motion.
+ */
 export async function crumpleToTrash(el: HTMLElement | null | undefined): Promise<() => void> {
   const noop = () => {}
   if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return noop
   const full = el.getBoundingClientRect()
-  // phần tử dài hơn màn hình thì chỉ vò phần đang nhìn thấy
+  // Only the part that is on the screen is crumpled.
   const top = Math.max(full.top, 0)
   const bottom = Math.min(full.bottom, window.innerHeight)
   const rect = { left: full.left, top, width: full.width, height: bottom - top }
   if (rect.width < 4 || rect.height < 4) return noop
 
-  // bộ lọc SVG làm nhăn giấy: nhiễu Perlin đẩy lệch điểm ảnh, độ lệch tăng dần
+  // The wrinkles are an SVG filter: Perlin noise moves the pixels, further and further.
   const id = `crumple-${++uid}`
   const svgNS = 'http://www.w3.org/2000/svg'
   const svg = document.createElementNS(svgNS, 'svg')
@@ -90,7 +74,7 @@ export async function crumpleToTrash(el: HTMLElement | null | undefined): Promis
   paper.appendChild(shade)
   stage.appendChild(paper)
 
-  // cục giấy: khối đa giác méo, phủ vân nhăn bằng ánh sáng tán xạ trên nhiễu
+  // The ball is an uneven polygon with creases, made by shining a light on noise.
   const ball = Math.round(Math.min(76, Math.max(56, Math.min(rect.width, rect.height) * 0.45)))
   const ballEl = document.createElement('div')
   ballEl.className = 'crumple-ball'
@@ -109,7 +93,7 @@ export async function crumpleToTrash(el: HTMLElement | null | undefined): Promis
   const bin = makeTrash()
   const binRect = bin.getBoundingClientRect()
 
-  // 1) nghiêng, mép cong lên, giấy bắt đầu nhăn  2) co dúm lại, vò thành cục
+  // 1. It tilts, its corners curl and it starts to wrinkle. 2. It shrinks into a ball.
   const sx = ball / rect.width
   const sy = ball / rect.height
   const t0 = performance.now()
@@ -177,7 +161,7 @@ export async function crumpleToTrash(el: HTMLElement | null | undefined): Promis
   paper.remove()
   await new Promise((r) => setTimeout(r, 120))
 
-  // 3) cục giấy bay theo đường parabol lên cao rồi rơi vào miệng thùng
+  // 3. The ball flies up and falls into the bin, along a parabola.
   bin.classList.add('is-open')
   const cx = rect.left + rect.width / 2
   const cy = rect.top + rect.height / 2
@@ -194,7 +178,7 @@ export async function crumpleToTrash(el: HTMLElement | null | undefined): Promis
   }
   await ballEl.animate(frames, { duration: 820, easing: 'linear', fill: 'forwards' }).finished
 
-  // 4) đóng nắp, thùng nảy nhẹ rồi biến mất
+  // 4. The lid closes, the bin bounces and leaves.
   bin.classList.remove('is-open')
   bin.classList.add('is-gulp')
   stage.remove()
@@ -208,7 +192,7 @@ export async function crumpleToTrash(el: HTMLElement | null | undefined): Promis
   }
 }
 
-/** Màu nền thật của phần tử (đi ngược lên cha nếu trong suốt). */
+/** The background that shows behind an element, which may belong to a parent. */
 function paperColor(el: HTMLElement): string {
   let n: HTMLElement | null = el
   while (n) {
@@ -227,7 +211,6 @@ function paperColor(el: HTMLElement): string {
 }
 
 function ballSvg(id: string, color: string): string {
-  // đa giác méo 16 đỉnh làm viền cục giấy
   const pts: string[] = []
   const n = 16
   for (let i = 0; i < n; i++) {

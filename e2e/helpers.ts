@@ -9,7 +9,7 @@ export async function createGroup(page: Page, name: string, me: string, others: 
   await page.getByLabel('Những người còn lại').fill(others)
   await page.getByRole('button', { name: 'Tạo nhóm' }).click()
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
-  return page.url()
+  return page.url().split('#')[0] ?? ''
 }
 
 /** Opens the link as a different person with an empty browser. */

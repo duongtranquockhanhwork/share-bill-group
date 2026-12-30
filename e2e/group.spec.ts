@@ -69,10 +69,10 @@ test('two people share a trip, settle up by QR and end up square', async ({ page
   expect(jsQR(new Uint8ClampedArray(png.data), png.width, png.height)?.data).toBe(await scan(page))
 
   // Mark both transfers as made. Now nobody owes anything, on either phone.
-  await page.getByRole('button', { name: 'Đã chuyển' }).click()
+  await page.getByRole('button', { name: 'Đã nhận được' }).click()
   await expect(page.getByText('1 lần chuyển, ít nhất có thể.')).toBeVisible()
   await page.getByRole('button', { name: /Mã QR: Minh → Khánh/ }).click()
-  await page.getByRole('button', { name: 'Đã chuyển' }).click()
+  await page.getByRole('button', { name: 'Đã nhận được' }).click()
   await expect(page.getByRole('heading', { name: 'Cả nhóm đã sòng phẳng' })).toBeVisible()
   await expect(minh.getByText('Bạn đã sòng phẳng')).toBeVisible()
   await phone.close()

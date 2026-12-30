@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { GroupScreen } from '@/components/GroupScreen'
 import type { Group } from '@/core/model'
+import { chosenMessages } from '@/server/choices'
 import { GroupError } from '@/server/groups'
 import { groups } from '@/server/http'
 
@@ -17,8 +18,12 @@ function load(token: string): Group | null {
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  // Chat apps show this title in link previews, so it says which group the invitation is for.
-  return { title: load((await params).token)?.name, robots: { index: false, follow: false } }
+  const t = await chosenMessages()
+  const group = load((await params).token)
+  if (!group) return { title: t.notFoundTitle }
+  // Chat apps show this in link previews, so it says which group the invitation is for, but nothing about money.
+  const people = group.members.filter((member) => !member.left).length
+  return { title: group.name, description: t.invitation(people), robots: { index: false, follow: false } }
 }
 
 export default async function Page({ params }: Props) {

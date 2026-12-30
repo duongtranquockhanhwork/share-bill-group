@@ -1,76 +1,89 @@
 'use client'
 
-import { Plus, QrCode } from 'lucide-react'
+import { Lock, Pencil, QrCode } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ApiError, groupApi } from '@/client/api'
+import { ApiError, type GroupApi, groupApi, type ProblemKey } from '@/client/api'
 import { rememberGroup, useKnownGroups } from '@/client/device'
 import { useMessages } from '@/client/i18n'
 import { useGroup } from '@/client/use-group'
 import { balances } from '@/core/balances'
 import type { Expense, Group, Member } from '@/core/model'
-import { formatVnd, sum } from '@/core/money'
+import { sum } from '@/core/money'
 import { settle, type Transfer } from '@/core/settle'
 import { crumpleToTrash } from '@/effects/crumple'
 import { RollingAmount } from '@/effects/RollingAmount'
-import { BankSheet } from './BankSheet'
-import { ExpenseList } from './ExpenseList'
 import { ExpenseSheet } from './ExpenseSheet'
+import { ExpensesPanel, type Filter, NO_FILTER } from './ExpensesPanel'
+import { GroupNameSheet } from './GroupNameSheet'
 import { HistoryPanel } from './HistoryPanel'
+import { MemberSheet } from './MemberSheet'
 import { MembersPanel } from './MembersPanel'
+import { MineCard } from './MineCard'
 import { Note } from './Note'
 import { PaySheet } from './PaySheet'
 import { SettlePanel } from './SettlePanel'
 import { ShareSheet } from './ShareSheet'
+import { Spending } from './Spending'
+import { TABS, type Tab, TabBar } from './TabBar'
+import { useToast } from './Toast'
 import { TopBar } from './TopBar'
-import { Avatar, Button } from './ui'
+import { TransferSheet } from './TransferSheet'
+import { Avatar, Button, IconButton } from './ui'
 import { WhoSheet } from './WhoSheet'
-
-const TABS = ['expenses', 'settle', 'members', 'history'] as const
-type Tab = (typeof TABS)[number]
 
 type Open =
   | { sheet: 'expense'; expense?: Expense }
-  | { sheet: 'pay'; transfer: Transfer }
-  | { sheet: 'bank'; member: Member; returnTo?: Transfer }
+  | { sheet: 'pay'; transfer: Transfer; planned: boolean }
+  | { sheet: 'transfer'; start?: Transfer }
+  | { sheet: 'member'; id: string; back?: Open }
   | { sheet: 'share' }
+  | { sheet: 'name' }
   | { sheet: 'who' }
-
-interface Toast {
-  text: string
-  undo?: () => void
-}
 
 /** Everything a panel needs to show the group and change it. */
 export interface GroupContext {
   group: Group
-  me: Member
+  /** null for someone who is only looking and has not picked a name. */
+  me: Member | null
   memberOf: (id: string) => Member
-  /** Sends a change and shows the result. Problems appear in a toast. Resolves to false if it failed. */
-  change: (work: (api: ReturnType<typeof groupApi>, actorId: string) => Promise<Group>) => Promise<boolean>
+  /** Sends a change and shows the result, or what went wrong. Resolves to false if it failed. */
+  change: (work: Work) => Promise<boolean>
+}
+type Work = (api: GroupApi, actorId: string) => Promise<Group>
+
+/** Sheets show their own problems, because a message on the page behind them would be missed. */
+export interface SheetContext extends GroupContext {
+  problem: string | null
 }
 
-function showPopover(element: HTMLElement | null) {
-  if (element && !element.matches(':popover-open')) element.showPopover()
+/** The open tab is part of the address, so that a reload comes back to it. Phones often reload a page they put aside. */
+function useTab(): [Tab, (tab: Tab) => void] {
+  const [tab, setTab] = useState<Tab>('expenses')
+  useEffect(() => {
+    const wanted = TABS.find((name) => location.hash === `#${name}`)
+    if (wanted) setTab(wanted)
+  }, [])
+  const open = useCallback((next: Tab) => {
+    setTab(next)
+    history.replaceState(null, '', `${location.pathname}${next === 'expenses' ? '' : `#${next}`}`)
+    scrollTo(0, 0)
+  }, [])
+  return [tab, open]
 }
 
 export function GroupScreen({ initial }: { initial: Group }) {
   const t = useMessages()
   const { group, accept, online } = useGroup(initial)
   const known = useKnownGroups()
-  const [tab, setTab] = useState<Tab>('expenses')
-  const [open, setOpen] = useState<Open | null>(null)
-  const [toast, setToast] = useState<Toast | null>(null)
+  const [tab, openTab] = useTab()
+  const [filter, setFilter] = useState<Filter>(NO_FILTER)
+  const [open, setOpenSheet] = useState<Open | null>(null)
+  const [problem, setProblem] = useState<ProblemKey | null>(null)
+  const { toast, notify } = useToast()
 
-  const mine = known?.find((entry) => entry.token === group.token)?.me
-  const me = group.members.find((member) => member.id === mine) ?? null
+  const entry = known?.find((candidate) => candidate.token === group.token)
+  const me = group.members.find((member) => member.id === entry?.me) ?? null
   const api = useMemo(() => groupApi(group.token), [group.token])
-
-  useEffect(() => rememberGroup(group.token, { name: group.name }), [group.token, group.name])
-  useEffect(() => {
-    if (!toast) return
-    const timer = setTimeout(() => setToast(null), 6000)
-    return () => clearTimeout(timer)
-  }, [toast])
 
   const balance = useMemo(
     () =>
@@ -82,6 +95,12 @@ export function GroupScreen({ initial }: { initial: Group }) {
     [group],
   )
   const plan = useMemo(() => settle(balance), [balance])
+  const myBalance = me && (balance.get(me.id) ?? 0)
+
+  useEffect(
+    () => rememberGroup(group.token, { name: group.name, balance: myBalance }),
+    [group.token, group.name, myBalance],
+  )
 
   const memberOf = useCallback(
     (id: string): Member => {
@@ -92,17 +111,32 @@ export function GroupScreen({ initial }: { initial: Group }) {
     [group.members],
   )
 
+  function setOpen(next: Open | null) {
+    setOpenSheet(next)
+    setProblem(null)
+  }
   const close = () => setOpen(null)
 
-  async function change(work: (api: ReturnType<typeof groupApi>, actorId: string) => Promise<Group>): Promise<boolean> {
-    if (!me) return false
+  /** Resolves to what went wrong, or null. */
+  async function send(work: Work): Promise<ProblemKey | null> {
+    if (!me) return 'invalid'
     try {
       accept(await work(api, me.id))
-      return true
+      return null
     } catch (error) {
-      setToast({ text: t.problems[error instanceof ApiError ? error.problem : 'server'] })
-      return false
+      return error instanceof ApiError ? error.problem : 'server'
     }
+  }
+  async function change(work: Work): Promise<boolean> {
+    const failed = await send(work)
+    if (failed) notify(t.problems[failed])
+    return !failed
+  }
+  async function changeFromSheet(work: Work): Promise<boolean> {
+    setProblem(null)
+    const failed = await send(work)
+    setProblem(failed)
+    return !failed
   }
 
   async function removeItem(what: 'expenses' | 'payments', id: string, label: string) {
@@ -118,22 +152,27 @@ export function GroupScreen({ initial }: { initial: Group }) {
     ])
     if (removed) {
       accept(removed)
-      setToast({ text: t.deletedToast(label), undo: () => change((calls, actor) => calls.restore(what, id, actor)) })
+      notify(t.deletedToast(label), () => change((calls, actor) => calls.restore(what, id, actor)))
     }
     putBack()
   }
 
+  const context: GroupContext = { group, me, memberOf, change }
+  const sheet: SheetContext = { ...context, change: changeFromSheet, problem: problem && t.problems[problem] }
+  const active = group.members.filter((member) => !member.left)
   const spent = sum(group.expenses.map((expense) => expense.amount))
-  const context = me && { group, me, memberOf, change }
-  const myBalance = me ? (balance.get(me.id) ?? 0) : 0
-  const myPart = me
-    ? sum(group.expenses.map((expense) => expense.shares.find((share) => share.memberId === me.id)?.owed ?? 0))
-    : 0
+  const isPlanned = (wanted: Transfer) =>
+    plan.transfers.some(
+      ({ fromId, toId, amount }) => fromId === wanted.fromId && toId === wanted.toId && amount === wanted.amount,
+    )
+  // Someone else may remove a person while a sheet about them is open here.
+  const find = (id: string) => group.members.find((member) => member.id === id)
+  const openMember = open?.sheet === 'member' ? find(open.id) : undefined
 
   return (
     <>
       <TopBar />
-      <main className="group">
+      <main className="group" data-tab={tab}>
         {group.sample && <p className="banner">{t.sampleBanner}</p>}
         {!online && (
           <p className="banner banner-warn" role="status">
@@ -142,7 +181,14 @@ export function GroupScreen({ initial }: { initial: Group }) {
         )}
         <aside className="group-side">
           <Note token={group.token}>
-            <h1>{group.name}</h1>
+            <div className="note-head">
+              <h1>{group.name}</h1>
+              {me && (
+                <IconButton label={t.renameGroup} onClick={() => setOpen({ sheet: 'name' })}>
+                  <Pencil size={16} />
+                </IconButton>
+              )}
+            </div>
             <p className="note-total">
               <span>{t.totalSpent}</span>
               <strong>
@@ -151,140 +197,169 @@ export function GroupScreen({ initial }: { initial: Group }) {
             </p>
             <div className="note-people">
               <span className="avatars">
-                {group.members.slice(0, 6).map((member) => (
+                {active.slice(0, 4).map((member) => (
                   <Avatar key={member.id} name={member.name} color={member.color} />
                 ))}
               </span>
-              <span>{t.people(group.members.length)}</span>
+              <span>{t.people(active.length)}</span>
+              <Button onClick={() => setOpen({ sheet: 'share' })}>
+                <QrCode size={16} />
+                {t.share}
+              </Button>
             </div>
+            {group.expenses.length > 0 && plan.transfers.length === 0 && (
+              // The words are also in the card below and in the "Settle up" tab.
+              <span className="stamp" aria-hidden>
+                {t.stamp}
+              </span>
+            )}
           </Note>
 
-          {me && (
-            <section className={`mine ${myBalance > 0 ? 'is-plus' : myBalance < 0 ? 'is-minus' : ''}`}>
-              {myBalance === 0 ? (
-                <p className="mine-even">{t.youEven}</p>
-              ) : (
-                <p>
-                  {myBalance > 0 ? t.youGet : t.youOwe}
-                  <strong>
-                    <RollingAmount value={Math.abs(myBalance)} />
-                  </strong>
-                </p>
-              )}
-              <p className="fine">{t.yourPart(formatVnd(myPart))}</p>
+          {group.closedAt && (
+            <p className="closed">
+              <Lock size={16} aria-hidden />
+              <span>
+                <strong>{t.closedTitle}.</strong> {t.closedHint}
+              </span>
+            </p>
+          )}
+          {me && group.expenses.length > 0 && (
+            <MineCard
+              group={group}
+              me={me}
+              balance={myBalance ?? 0}
+              plan={plan}
+              onPay={(transfer) => setOpen({ sheet: 'pay', transfer, planned: true })}
+              onSeePlan={() => openTab('settle')}
+              onAddBank={() => setOpen({ sheet: 'member', id: me.id })}
+            />
+          )}
+          {known && !me && (
+            <section className="mine">
+              <p>{t.viewOnly}</p>
+              <p className="fine">{t.viewOnlyHint}</p>
+              <Button kind="main" onClick={() => setOpen({ sheet: 'who' })}>
+                {t.pickName}
+              </Button>
             </section>
           )}
-          <Button className="share-btn" onClick={() => setOpen({ sheet: 'share' })}>
-            <QrCode size={18} />
-            {t.share}
-          </Button>
+          {group.expenses.length > 0 && (
+            <section className="wide-only">
+              <h2>{t.whereItWent}</h2>
+              <Spending
+                expenses={group.expenses}
+                picked={filter.category}
+                onPick={(category) => {
+                  setFilter({ ...filter, category })
+                  openTab('expenses')
+                }}
+              />
+            </section>
+          )}
         </aside>
 
         <div className="group-main">
-          <div className="tabs" role="tablist">
-            {TABS.map((name) => (
-              <button
-                key={name}
-                type="button"
-                role="tab"
-                id={`tab-${name}`}
-                aria-selected={tab === name}
-                aria-controls="panel"
-                onClick={() => setTab(name)}
-              >
-                {t.tabs[name]}
-              </button>
-            ))}
-          </div>
+          <TabBar
+            tab={tab}
+            closed={group.closedAt !== null}
+            onTab={openTab}
+            onAdd={() => {
+              setFilter(NO_FILTER) // a filter could hide what is about to be added
+              setOpen(me ? { sheet: 'expense' } : { sheet: 'who' })
+            }}
+          />
           <div id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="tab-panel">
             {tab === 'expenses' && (
-              <ExpenseList
+              <ExpensesPanel
                 group={group}
                 me={me}
                 memberOf={memberOf}
+                filter={filter}
+                onFilter={setFilter}
                 onOpen={(expense) => setOpen({ sheet: 'expense', expense })}
               />
             )}
-            {context && tab === 'settle' && (
+            {tab === 'settle' && (
               <SettlePanel
                 {...context}
                 balance={balance}
                 plan={plan}
-                onPay={(transfer) => setOpen({ sheet: 'pay', transfer })}
+                notify={notify}
+                onPay={(transfer) => setOpen({ sheet: 'pay', transfer, planned: true })}
+                onOther={() => setOpen({ sheet: 'transfer' })}
                 onRemove={(payment, label) => removeItem('payments', payment.id, label)}
               />
             )}
-            {context && tab === 'members' && (
-              <MembersPanel {...context} onBank={(member) => setOpen({ sheet: 'bank', member })} />
+            {tab === 'members' && (
+              <MembersPanel
+                {...context}
+                onOpen={(member) => setOpen({ sheet: 'member', id: member.id })}
+                onShare={() => setOpen({ sheet: 'share' })}
+              />
             )}
-            {context && tab === 'history' && <HistoryPanel {...context} />}
+            {tab === 'history' && <HistoryPanel {...context} />}
           </div>
         </div>
       </main>
 
-      {me && tab === 'expenses' && (
-        <Button kind="main" className="fab" onClick={() => setOpen({ sheet: 'expense' })}>
-          <Plus size={20} />
-          {t.addExpense}
-        </Button>
-      )}
-
-      {known && !me && (
+      {known && !me && (open?.sheet === 'who' || (!open && !entry?.watching)) && (
         <WhoSheet
           group={group}
           onPick={(id, next) => {
             if (next) accept(next)
             rememberGroup(group.token, { name: group.name, me: id })
+            close()
+          }}
+          onJustLook={() => {
+            rememberGroup(group.token, { name: group.name, watching: true })
+            close()
           }}
         />
       )}
       {open?.sheet === 'share' && <ShareSheet group={group} onClose={close} />}
-      {context && open?.sheet === 'expense' && (
+      {open?.sheet === 'name' && <GroupNameSheet {...sheet} onClose={close} />}
+      {open?.sheet === 'expense' && (
         <ExpenseSheet
-          {...context}
+          {...sheet}
           expense={open.expense}
-          accept={accept}
           onClose={close}
           onRemove={(expense) => removeItem('expenses', expense.id, expense.title)}
         />
       )}
-      {context && open?.sheet === 'pay' && (
-        <PaySheet
+      {open?.sheet === 'transfer' && (
+        <TransferSheet
           {...context}
-          transfer={open.transfer}
+          balance={balance}
+          start={open.start}
           onClose={close}
-          onAddBank={(member) => setOpen({ sheet: 'bank', member, returnTo: open.transfer })}
-          onPaid={() => {
+          onNext={(transfer) => setOpen({ sheet: 'pay', transfer, planned: isPlanned(transfer) })}
+        />
+      )}
+      {open?.sheet === 'pay' && find(open.transfer.fromId) && find(open.transfer.toId) && (
+        <PaySheet
+          {...sheet}
+          transfer={open.transfer}
+          planned={open.planned}
+          outdated={open.planned && !isPlanned(open.transfer)}
+          onClose={close}
+          onAddBank={(member) => setOpen({ sheet: 'member', id: member.id, back: open })}
+          onOther={() => setOpen({ sheet: 'transfer', start: open.transfer })}
+          onPaid={(id) => {
             close()
-            setToast({ text: t.paymentSaved })
+            notify(t.paymentSaved, () => change((calls, actor) => calls.remove('payments', id, actor)))
           }}
         />
       )}
-      {context && open?.sheet === 'bank' && (
-        <BankSheet
-          {...context}
-          member={memberOf(open.member.id)}
-          onClose={() => setOpen(open.returnTo ? { sheet: 'pay', transfer: open.returnTo } : null)}
+      {open?.sheet === 'member' && openMember && (
+        <MemberSheet
+          {...sheet}
+          member={openMember}
+          balance={balance.get(openMember.id) ?? 0}
+          onClose={() => setOpen(open.back ?? null)}
         />
       )}
 
-      {toast && (
-        // A popover sits above open dialogs, so problems are visible while a sheet is open.
-        <div className="toast" role="status" popover="manual" ref={showPopover}>
-          <span>{toast.text}</span>
-          {toast.undo && (
-            <button
-              type="button"
-              onClick={() => {
-                toast.undo?.()
-                setToast(null)
-              }}
-            >
-              {t.undo}
-            </button>
-          )}
-        </div>
-      )}
+      {toast}
     </>
   )
 }

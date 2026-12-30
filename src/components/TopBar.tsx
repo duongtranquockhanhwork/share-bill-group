@@ -2,22 +2,26 @@
 
 import { useRouter } from 'next/navigation'
 import type { ReactNode } from 'react'
+import { setCookie } from '@/client/cookies'
 import { useLang, useMessages } from '@/client/i18n'
 import { ThemeSwitch } from '@/effects/ThemeSwitch'
-import { LANG_COOKIE } from '@/i18n'
 
 export function TopBar({ children }: { children?: ReactNode }) {
   const t = useMessages()
   const lang = useLang()
   const router = useRouter()
   function switchLanguage() {
-    // biome-ignore lint/suspicious/noDocumentCookie: the Cookie Store API is missing in some browsers
-    document.cookie = `${LANG_COOKIE}=${lang === 'vi' ? 'en' : 'vi'}; path=/; max-age=31536000; samesite=lax`
+    setCookie('lang', lang === 'vi' ? 'en' : 'vi')
     router.refresh()
   }
   return (
     <header className="topbar">
       <a className="wordmark" href="/">
+        {/* The same level "=" as on the app icon. */}
+        <svg viewBox="0 0 28 28" aria-hidden>
+          <rect width="28" height="28" rx="8" fill="var(--accent)" />
+          <path d="M8 9.5h12v3.2H8zM8 15.5h12v3.2H8z" fill="var(--on-accent)" />
+        </svg>
         {t.appName}
       </a>
       {children}

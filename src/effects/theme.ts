@@ -1,6 +1,8 @@
 'use client'
 
 import { useSyncExternalStore } from 'react'
+import { setCookie } from '@/client/cookies'
+import { THEME_COLOR } from './theme-color'
 
 export type Theme = 'light' | 'dark'
 
@@ -21,8 +23,9 @@ export function setTheme(theme: Theme): void {
     animation = window.setTimeout(() => root.classList.remove('theme-anim'), 700)
   }
   root.dataset.theme = theme
-  // biome-ignore lint/suspicious/noDocumentCookie: the Cookie Store API is missing in some browsers
-  document.cookie = `theme=${theme}; path=/; max-age=31536000; samesite=lax`
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'))
+    meta.content = THEME_COLOR[theme]
+  setCookie('theme', theme)
   for (const listener of listeners) listener()
 }
 

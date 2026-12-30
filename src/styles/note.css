@@ -1,0 +1,101 @@
+/* A group's card, drawn like a banknote. */
+.note {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid color-mix(in oklab, var(--hue) 34%, var(--bg));
+  border-radius: var(--card);
+  background: var(--tint);
+  color: var(--ink);
+}
+.note-art {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--hue);
+  stroke-width: 1;
+  opacity: 0.5;
+  /* The lines fade out before they reach the text. */
+  mask-image: linear-gradient(to left, #000 14%, rgb(0 0 0 / 0.35) 34%, transparent 56%);
+}
+.note-total span {
+  font-size: 0.875rem;
+}
+.note-total strong {
+  display: block;
+  font: 750 clamp(1.875rem, 9.5vw, 2.5rem) / 1.15 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+.note-total strong span {
+  font-size: inherit;
+}
+.note-blank {
+  border-radius: var(--card);
+  background: var(--sunken);
+}
+
+/* Everyone is even: the red seal that makes a paper official in Vietnam. */
+.stamp {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  padding: 10px;
+  border: 3px double var(--stamp);
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--tint) 72%, transparent);
+  color: var(--stamp);
+  font: 750 0.9375rem / 1.1 var(--display);
+  text-align: center;
+  text-transform: uppercase;
+  transform: rotate(-14deg);
+  animation: stamp 0.5s var(--ease) 0.25s backwards;
+}
+.stamp::before {
+  position: absolute;
+  inset: 3px;
+  border: 1px solid currentcolor;
+  border-radius: 50%;
+  content: "";
+}
+@keyframes stamp {
+  from {
+    transform: rotate(6deg) scale(2.4);
+    opacity: 0;
+  }
+  55% {
+    transform: rotate(-14deg) scale(0.94);
+    opacity: 1;
+  }
+}
+
+/* A page that is only a message. */
+.message {
+  max-width: 600px;
+  margin: 10vh auto;
+  padding: 0 16px;
+}
+.message .note {
+  display: grid;
+  align-content: center;
+  gap: 10px;
+  min-height: 260px;
+  padding: 28px 24px;
+}
+.message h1 {
+  max-width: 14ch;
+  font: 700 1.875rem / 1.2 var(--display);
+  text-wrap: balance;
+}
+.message p {
+  max-width: 24ch;
+}
+.message .actions {
+  margin-top: 8px;
+}

@@ -17,14 +17,16 @@ export function useMessages(): Messages {
   return messages(use(LangContext))
 }
 
-/** "2026-12-20" → "CN, 20/12" or "Sun, 20/12". Pure text work, so server and browser always agree. */
+/**
+ * "2026-12-20" → "CN, 20/12" or "Sun, 20/12". Written without Intl, because Safari shortens Vietnamese weekdays
+ * differently from Node, and React then throws away the page the server sent.
+ */
+export function dayText(day: string, weekdays: readonly string[]): string {
+  const [, month, date] = day.split('-')
+  return `${weekdays[new Date(day).getUTCDay()]}, ${date}/${month}`
+}
+
 export function useDay(): (day: string) => string {
-  const locale = useLang() === 'vi' ? 'vi-VN' : 'en-GB'
-  const format = new Intl.DateTimeFormat(locale, {
-    weekday: 'short',
-    day: '2-digit',
-    month: '2-digit',
-    timeZone: 'UTC',
-  })
-  return (day) => format.format(new Date(`${day}T00:00:00Z`))
+  const { weekdays } = useMessages()
+  return (day) => dayText(day, weekdays)
 }

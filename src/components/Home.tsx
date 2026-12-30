@@ -1,20 +1,28 @@
 'use client'
 
-import { ArrowRight, X } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { ArrowRight } from 'lucide-react'
+import { useState } from 'react'
 import { ApiError, createGroup, createSampleGroup, type ProblemKey } from '@/client/api'
-import { forgetGroup, rememberGroup, useKnownGroups } from '@/client/device'
+import { forgetGroup, type KnownGroup, rememberGroup, useKnownGroups } from '@/client/device'
 import { useMessages } from '@/client/i18n'
 import type { Group } from '@/core/model'
-import { Note } from './Note'
+import { KnownGroups } from './KnownGroups'
+import { NewGroupForm } from './NewGroupForm'
+import { QuickSplit } from './QuickSplit'
+import { useToast } from './Toast'
 import { TopBar } from './TopBar'
-import { Button, Field, IconButton } from './ui'
+import { Button } from './ui'
 
-export function Home() {
+const REPOSITORY = 'https://github.com/duongtranquockhanhwork/share-bill-group'
+
+/** Starts with an introduction, or with the groups this browser has already opened. */
+export function Home({ groupCount }: { groupCount: number }) {
   const t = useMessages()
   const known = useKnownGroups()
+  const count = known?.length ?? groupCount
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<ProblemKey | null>(null)
+  const { toast, notify } = useToast()
 
   async function open(make: () => Promise<Group>) {
     setBusy(true)
@@ -30,73 +38,42 @@ export function Home() {
     }
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const data = new FormData(event.currentTarget)
-    const text = (key: string) => String(data.get(key) ?? '').trim()
-    const others = text('others')
-      .split(/[,\n]/)
-      .map((name) => name.trim())
-      .filter(Boolean)
-    void open(() => createGroup({ name: text('name'), members: [text('me'), ...others] }))
+  function forget(group: KnownGroup) {
+    void forgetGroup(group.token)
+    // The link may not be written down anywhere else, and without it nobody can find the group again.
+    notify(t.forgotten(group.name), () => rememberGroup(group.token, group))
   }
 
   return (
     <>
       <TopBar />
       <main className="home">
-        <section className="home-intro">
-          <h1>{t.tagline}</h1>
-          <p>{t.intro}</p>
-          <div className="home-sample">
-            <Button disabled={busy} onClick={() => open(createSampleGroup)}>
-              {t.trySample}
-              <ArrowRight size={18} />
-            </Button>
-            <span>{t.sampleHint}</span>
-          </div>
-        </section>
-
-        <form className="panel home-form" onSubmit={submit}>
-          <h2>{t.newGroup}</h2>
-          <Field label={t.groupName}>
-            <input name="name" required maxLength={60} placeholder={t.groupNameHint} autoComplete="off" />
-          </Field>
-          <Field label={t.yourName}>
-            <input name="me" required maxLength={40} autoComplete="given-name" />
-          </Field>
-          <Field label={t.otherPeople} hint={t.otherPeopleHint}>
-            <textarea name="others" rows={2} maxLength={1200} />
-          </Field>
-          {problem && (
-            <p className="form-error" role="alert">
-              {t.problems[problem]}
-            </p>
-          )}
-          <Button type="submit" kind="main" disabled={busy}>
-            {t.createGroup}
-          </Button>
-          <p className="fine">{t.noAccount}</p>
-        </form>
-
-        {known && known.length > 0 && (
-          <section className="home-known">
-            <h2>{t.groupsHere}</h2>
-            <ul>
-              {known.map((group) => (
-                <li key={group.token}>
-                  <Note token={group.token}>
-                    <a href={`/g/${group.token}`}>{group.name}</a>
-                    <IconButton label={t.forget(group.name)} onClick={() => forgetGroup(group.token)}>
-                      <X size={18} />
-                    </IconButton>
-                  </Note>
-                </li>
-              ))}
-            </ul>
+        {count > 0 ? (
+          <KnownGroups groups={known} count={count} onForget={forget} />
+        ) : (
+          <section className="home-intro">
+            <h1>{t.tagline}</h1>
+            <p>{t.intro}</p>
+            <div className="home-sample">
+              <Button disabled={busy} onClick={() => open(createSampleGroup)}>
+                {t.trySample}
+                <ArrowRight size={18} />
+              </Button>
+              <span>{t.sampleHint}</span>
+            </div>
           </section>
         )}
+        <NewGroupForm
+          busy={busy}
+          problem={problem && t.problems[problem]}
+          onCreate={(group) => open(() => createGroup(group))}
+        />
+        <QuickSplit />
       </main>
+      <footer className="foot">
+        <a href={REPOSITORY}>{t.sourceCode}</a>
+      </footer>
+      {toast}
     </>
   )
 }

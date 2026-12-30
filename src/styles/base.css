@@ -1,0 +1,538 @@
+/* Colours come from polymer banknotes: a pale tint of one hue, fine lines, and dark ink of the same hue. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3eef2, #181118);
+  --surface: light-dark(#ffffff, #231a22);
+  --sunken: light-dark(#e9e1e8, #1d151c);
+  --line: light-dark(#ddd2da, #3c2f3a);
+  --field-line: light-dark(#8f7d8a, #7d6b78);
+  --text: light-dark(#291a26, #f2e9ef);
+  --text-2: light-dark(#6a5865, #b9a8b4);
+  --accent: light-dark(#8c2f5d, #f09abf);
+  --accent-hover: light-dark(#74244c, #f7b5d0);
+  --on-accent: light-dark(#ffffff, #2b0f1d);
+  --accent-soft: light-dark(#f7e6ee, #3b2030);
+  --plus: light-dark(#17694a, #6fcf9f);
+  --minus: light-dark(#a33f10, #f2a072);
+  --stamp: light-dark(#b3261e, #ff9a8f);
+  --font: "Be Vietnam Pro", system-ui, sans-serif;
+  --display: "Phudu Variable", "Be Vietnam Pro", system-ui, sans-serif;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --radius: 10px;
+  --card: 14px;
+  /* Height of the bar that is docked at the bottom of phones, see group.css. */
+  --dock: calc(60px + env(safe-area-inset-bottom));
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* 500k, 200k, 100k, 50k, 20k, 10k, 5k, 2k, 1k */
+.hue-0 {
+  --hue: #14697f;
+}
+.hue-1,
+.is-food {
+  --hue: #a2402f;
+}
+.hue-2,
+.is-shopping {
+  --hue: #35714a;
+}
+.hue-3,
+.is-tickets {
+  --hue: #a04673;
+}
+.hue-4,
+.is-transport {
+  --hue: #345fa0;
+}
+.hue-5 {
+  --hue: #80600f;
+}
+.hue-6,
+.is-other {
+  --hue: #4c6385;
+}
+.hue-7,
+.is-drinks {
+  --hue: #7a5240;
+}
+.hue-8,
+.is-stay {
+  --hue: #6a5199;
+}
+.note,
+.row-icon {
+  --tint: color-mix(in oklab, var(--hue) 15%, var(--surface));
+  --ink: light-dark(color-mix(in oklab, var(--hue) 62%, #291a26), color-mix(in oklab, var(--hue) 36%, #f2e9ef));
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 16px / 1.5 var(--font);
+  -webkit-text-size-adjust: 100%;
+}
+h1,
+h2,
+p,
+ul,
+ol,
+dl,
+dd,
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+  /* No wait after a tap to see whether it becomes a double tap. */
+  touch-action: manipulation;
+}
+button:disabled {
+  cursor: default;
+}
+a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+h2 {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.fine {
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (pointer: fine) {
+  .touch-only {
+    display: none !important;
+  }
+}
+@media (width < 960px) {
+  .wide-only {
+    display: none !important;
+  }
+}
+@media (width >= 960px) {
+  .narrow-only {
+    display: none !important;
+  }
+}
+
+/* ---------- buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    transform 0.15s var(--ease);
+}
+.btn svg {
+  flex: none;
+}
+@media (hover: hover) {
+  .btn:not(.btn-main, .btn-quiet, :disabled):hover {
+    border-color: var(--field-line);
+  }
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.btn:disabled {
+  opacity: 0.5;
+}
+.btn-main {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+@media (hover: hover) {
+  .btn-main:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+}
+.btn-quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent);
+  padding-inline: 10px;
+}
+@media (hover: hover) {
+  .btn-quiet:hover:not(:disabled) {
+    background: var(--accent-soft);
+  }
+}
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-2);
+}
+@media (hover: hover) {
+  .icon-btn:hover:not(:disabled) {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+}
+.icon-btn:disabled {
+  opacity: 0.35;
+}
+.link {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------- form controls */
+.field,
+.field label {
+  display: grid;
+  gap: 6px;
+}
+.field-label,
+legend {
+  padding: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+legend {
+  margin-bottom: 8px;
+}
+.field-hint {
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+.field-error,
+.form-error {
+  color: var(--minus);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+input:not([type="radio"], [type="checkbox"]),
+select,
+textarea {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+[aria-invalid="true"] {
+  border-color: var(--minus) !important;
+}
+textarea {
+  resize: vertical;
+}
+::placeholder {
+  color: var(--text-2);
+  opacity: 0.85;
+}
+
+.chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+.chip input,
+.segments input,
+.split-who input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.chip:has(:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.chip:has(:focus-visible),
+.segments label:has(:focus-visible),
+.split-who:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.segments {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--sunken);
+}
+.segments label {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 40px;
+  padding: 8px 6px;
+  border-radius: 9px;
+  color: var(--text-2);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-align: center;
+  cursor: pointer;
+}
+.segments label:has(:checked) {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(41 26 38 / 0.16);
+}
+.stepper {
+  display: flex;
+  align-items: center;
+}
+.stepper output {
+  min-width: 28px;
+  text-align: center;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.amount {
+  display: grid;
+  gap: 8px;
+}
+.amount input {
+  font: 700 1.875rem / 1.2 var(--display);
+}
+.amount-offers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.amount-keys {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.amount-keys button {
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--sunken);
+  font-weight: 600;
+}
+.amount-keys button:active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--hue);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+/* ---------- page frame */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 12px max(16px, env(safe-area-inset-left));
+}
+.wordmark {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-right: auto;
+  font: 700 1.375rem / 1.4 var(--display);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.wordmark svg {
+  width: 28px;
+  height: 28px;
+}
+.lang {
+  min-height: 40px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: 0.9375rem;
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .lang:hover {
+    color: var(--accent);
+  }
+}
+@media (width < 360px) {
+  .topbar {
+    gap: 4px;
+  }
+  .wordmark {
+    gap: 7px;
+    font-size: 1.1875rem;
+  }
+}
+.banner {
+  padding: 10px 16px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  font-size: 0.9375rem;
+}
+.banner-warn {
+  background: var(--text);
+  color: var(--bg);
+}
+.panel {
+  padding: 20px;
+  border-radius: var(--card);
+  background: var(--surface);
+}
+.foot {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 0 16px 32px;
+  font-size: 0.875rem;
+}
+.toast {
+  position: fixed;
+  inset: auto 16px calc(var(--dock) + 26px);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: fit-content;
+  max-width: min(460px, calc(100% - 32px));
+  margin: 0 auto;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 0.9375rem;
+  box-shadow: 0 8px 24px rgb(24 12 21 / 0.28);
+  animation: rise 0.3s var(--ease);
+}
+.toast button {
+  min-height: 32px;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+@media (width >= 960px) {
+  .toast {
+    bottom: 28px;
+  }
+}
+@keyframes rise {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+/* High contrast modes drop backgrounds, which is how chosen things are marked everywhere else. */
+@media (forced-colors: active) {
+  [aria-selected="true"],
+  [aria-pressed="true"],
+  label:has(:checked) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
